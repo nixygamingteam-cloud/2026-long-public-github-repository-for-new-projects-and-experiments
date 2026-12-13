@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<title>The Forgotten Civilization</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="960" height="540"></canvas>
+
+  <!-- Touch controls -->
+  <div id="touch" class="hidden">
+    <div id="tLeft">
+      <div class="tbtn" id="btnLeft">&#9664;</div>
+      <div class="tbtn" id="btnRight">&#9654;</div>
+    </div>
+    <div id="tRight">
+      <div class="tbtn small" id="btnSpec">W</div>
+      <div class="tbtn small" id="btnRng">R</div>
+      <div class="tbtn" id="btnSlide">S</div>
+      <div class="tbtn big" id="btnAtk">A</div>
+      <div class="tbtn big" id="btnJump">J</div>
+    </div>
+    <div class="tbtn wide hidden" id="btnUse">E</div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="hpWrap"><div id="hpBar"></div><div id="hpText"></div></div>
+    <div id="ammoWrap"><span id="ammoIcon">&#10148;</span><span id="ammoText"></span></div>
+    <div id="specWrap"><div id="specBar"></div></div>
+    <div id="objective" class="hidden"></div>
+    <div id="interactTip" class="hidden"></div>
+    <div id="bossWrap" class="hidden"><div id="bossName"></div><div id="bossBarOuter"><div id="bossBar"></div></div></div>
+    <div id="pauseBtn">&#10073;&#10073;</div>
+    <div id="toast" class="hidden"></div>
+  </div>
+
+  <!-- Screens -->
+  <div id="screen" class="hidden">
+    <div id="screenInner"></div>
+  </div>
+
+  <div id="rotate" class="hidden">
+    <div>Please rotate your device to landscape to play.</div>
+  </div>
+</div>
+<script src="js/engine.js"></script>
+<script src="js/story.js"></script>
+<script src="js/levels.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

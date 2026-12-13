@@ -1,0 +1,8 @@
+{
+  "appId": "com.nixy.forgottencivilization",
+  "appName": "The Forgotten Civilization",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}
