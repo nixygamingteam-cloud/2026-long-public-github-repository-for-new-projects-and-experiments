@@ -398,10 +398,36 @@ TFC.game = {
     const s = TFC.save;
     if ((!s.spec1 && !s.spec2) || P.specCd > 0 || P.grab || P.specActive > 0) return;
     P.specCd = TFC.PLAYER_TUNE.spec1Cd;
-    P.specActive = s.spec2 ? TFC.PLAYER_TUNE.spec2Time : TFC.PLAYER_TUNE.spec1Time;
+    if (s.spec1) {
+      P.specActive = TFC.PLAYER_TUNE.spec1Time;
+      // Burst: damage all enemies within radius
+      const r = TFC.PLAYER_TUNE.spec1Radius;
+      for (const e of this.entities) {
+        if (e.dead) continue;
+        const dx = (e.x + e.w / 2) - (P.x + P.w / 2);
+        const dy = (e.y + e.h / 2) - (P.y + P.h / 2);
+        if (dx * dx + dy * dy < r * r) {
+          this.dealEnemyDamage(e, TFC.PLAYER_TUNE.spec1Dmg);
+          const angle = Math.atan2(dy, dx);
+          e.vx = Math.cos(angle) * 200;
+          e.vy = Math.sin(angle) * 150;
+        }
+      }
+    } else if (s.spec2) {
+      P.specActive = TFC.PLAYER_TUNE.spec2Time;
+      // Lantern gaze: reveal all secrets in the level
+      for (const sec of (this.lvl.secrets || [])) {
+        if (!sec.seen) {
+          sec.seen = true;
+          TFC.save.secrets.push(sec.id);
+          TFC.audio.sfx("secret");
+          TFC.ui.toast("Hidden trace revealed.", 3);
+        }
+      }
+      TFC.writeSave();
+    }
     TFC.audio.sfx("special");
     TFC.shake = Math.min(TFC.shake + 4, 10);
-    // effect applied in update (slow enemies / reveal secrets)
   },
 
   updateEntities(dt, I) {
@@ -515,10 +541,10 @@ TFC.game = {
   },
 
   applyEnemyGravity(e) {
-    e.vy += 1700 * (1 / 60);
+    e.vy += 1700 * dt;
     const c = this.collideEntity(e, this.lvl.solids);
     e.onGround = c.bottom;
-    if (!e.onGround) e.y += e.vy * (1 / 60);
+    if (!e.onGround) e.y += e.vy * dt;
   },
 
   updateBoss(dt) {
