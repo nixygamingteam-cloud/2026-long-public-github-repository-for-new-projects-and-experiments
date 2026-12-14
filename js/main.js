@@ -24,9 +24,8 @@ TFC.game = {
     TFC.bindInput();
     TFC.audio.init();
     TFC.audio.resume();
-    TFC.settings.loadSettings();
-    TFC.ui.applyTextSize = () => {}; // filled below
-    TFC.ui.applyTouchSize = () => {}; // filled below
+    TFC.loadSettings();
+    this.applyTouchSize();
     this.resetLevelState();
   },
 
@@ -35,7 +34,16 @@ TFC.game = {
     this.boss = null; this.chat = null; this.choice = null;
   },
 
-  applyTextSize() { /* text handled inline via UI class via data-scale if needed */ },
+  applyTextSize() {
+    const scale = TFC.settings.textSize || 1;
+    const inner = document.getElementById("screenInner");
+    if (inner) inner.style.fontSize = Math.round(16 * scale) + "px";
+    document.querySelectorAll("#dlgText, .mbtn, .speaker, .credit").forEach(el => {
+      el.style.fontSize = "";
+    });
+    const dlg = document.getElementById("dlgText");
+    if (dlg) dlg.style.fontSize = Math.round(16 * scale) + "px";
+  },
   applyTouchSize() {
     const s = TFC.settings.touchSize;
     const root = document.getElementById("touch");
@@ -82,6 +90,9 @@ TFC.game = {
     }
     this.resetLevelState();
     this._cpSaved = false;
+    this._exiting = false;
+    // reset per-load trigger state (level defs are shared objects)
+    (lvel.triggers || []).forEach(tr => { tr.done = false; });
     // restore persistent discoveries already collected
     const sc = TFC.save || {};
     const docs = sc.docs || [], secs = sc.secrets || [];
@@ -91,7 +102,7 @@ TFC.game = {
     (lvel.pickups || []).forEach(pk => { if (flags["pick_" + lvel.name + "_" + pk.x]) pk.taken = true; });
     // spawn regular enemies
     (lvel.enemies || []).forEach(def => {
-      if (flags["kill_" + lvel.name + "_" + def.x]) return;
+      if (flags["kill_" + lvel.name + "_" + Math.round(def.x)]) return;
       this.entities.push(TFC.spawnEnemy(def, idx));
     });
     if (lvel.boss) {
@@ -107,11 +118,13 @@ TFC.game = {
     TFC.lastTime = TFC.now();
     TFC.frameTime = 0;
     this.objT = 4.0;
+    if (this._rafId) { cancelAnimationFrame(this._rafId); this._rafId = null; }
     this.run();
   },
 
   toTitle() {
     TFC.isPlaying = false;
+    if (this._rafId) { cancelAnimationFrame(this._rafId); this._rafId = null; }
     TFC.audio.stopMusic();
     TFC.ui.hide();
     TFC.ui.hideHud();
@@ -120,7 +133,7 @@ TFC.game = {
 
   /* ---------- Loop ---------- */
   run() {
-    if (!TFC.isPlaying) return;
+    if (!TFC.isPlaying) { this._rafId = null; return; }
     const now = TFC.now();
     const dt = Math.min(now - (TFC.lastTime || now), 0.25);
     TFC.lastTime = now;
@@ -129,18 +142,30 @@ TFC.game = {
 
     this.update(dt);
     this.draw();
-    requestAnimationFrame(() => this.run());
+    this._rafId = requestAnimationFrame(() => this.run());
+  },
+
+  nearInteractable() {
+    if (!this.p || !this.lvl) return null;
+    const G = this.p;
+    const box = { x: G.x + G.face * 24 - 16, y: G.y + 8, w: 36, h: 20 };
+    for (const pk of (this.lvl.pickups || [])) if (!pk.taken && TFC.rectsOverlap(box, pk)) return { label: "Pick up", short: "TAKE" };
+    for (const d of (this.lvl.docs || [])) if (!d.seen && TFC.rectsOverlap(box, { x: d.x - 16, y: d.y - 16, w: 32, h: 32 })) return { label: "Read record", short: "READ" };
+    for (const s of (this.lvl.secrets || [])) if (!s.seen && TFC.rectsOverlap(box, { x: s.x - 16, y: s.y - 16, w: 32, h: 32 })) return { label: "Search cache", short: "SEARCH" };
+    return null;
   },
 
   /* ---------- Interaction / dialogue ---------- */
   interact() {
+    if (!this.p || !this.lvl) return;
     const G = this.p;
-    const useDir = G.face;
-    const box = { x: G.x + useDir * 24 - 16, y: G.y + 8, w: 36, h: 20 };
+    const box = { x: G.x + G.face * 24 - 16, y: G.y + 8, w: 36, h: 20 };
     // pickup
     for (const pk of (this.lvl.pickups || [])) {
       if (!pk.taken && TFC.rectsOverlap(box, pk)) {
         pk.taken = true;
+        const s = TFC.save;
+        if (s) { (s.flags || (s.flags = {}))["pick_" + this.lvl.name + "_" + pk.x] = true; TFC.writeSave(); }
         this.applyPickup(pk.kind);
         return;
       }
@@ -194,14 +219,17 @@ TFC.game = {
   },
 
   /* ---------- Combat & damage ---------- */
-  dealDamage(amount) {
-    if (TFC.ui.choice) return;
-    if (this.p.iframes > 0 || this.p.stagger > 0) return;
+  dealDamage(amount, force) {
+    if (this.p.dead) return;
+    if (!force) {
+      if (TFC.ui.choice) return;
+      if (this.p.iframes > 0 || this.p.stagger > 0) return;
+    }
     this.p.hp = Math.max(0, this.p.hp - amount);
     this.p.iframes = 0.9;
     this.p.stagger = 0.18;
     this.p.hurtT = 0.4;
-    TFC.audio.sfx(amount > 0 ? "hurt" : "hit");
+    TFC.audio.sfx("hurt");
     TFC.shake = Math.min(TFC.shake + 6, 14);
     TFC.save.hp = this.p.hp; TFC.writeSave();
     if (this.p.hp <= 0) this.die();
@@ -216,9 +244,17 @@ TFC.game = {
 
   killEnemy(ent) {
     ent.dead = true; ent.deadT = 0;
-    TFC.audio.sfx("enemyDie");
+    TFC.audio.sfx(ent.boss ? "bossHit" : "enemyDie");
+    const s = TFC.save;
+    if (s) {
+      const f = s.flags || (s.flags = {});
+      if (ent.boss) f["boss_" + this.lvl.name] = true;
+      else f["kill_" + this.lvl.name + "_" + Math.round(ent.x)] = true;
+      TFC.writeSave();
+    }
     const ex = ent.x + ent.w / 2, ey = ent.y + ent.h / 2;
-    for (let i = 0; i < 5; i++) this.addParticle(ex, ey, "#e8dfc8", (Math.random() - 0.5) * 120, (Math.random() - 0.5) * 120, 0.4 + Math.random() * 0.6);
+    for (let i = 0; i < 8; i++) this.addParticle(ex, ey, ent.boss ? "#e8b4a0" : "#e8dfc8", (Math.random() - 0.5) * 180, (Math.random() - 0.5) * 180, 0.4 + Math.random() * 0.8);
+    if (ent.boss) { TFC.shake = 16; TFC.audio.stopMusic(); }
   },
 
   /* ---------- Death / respawn / checkpoint ---------- */
@@ -427,6 +463,17 @@ TFC.game = {
           e.vy = Math.sin(angle) * 150;
         }
       }
+      // burst vs boss
+      const B = this.boss;
+      if (B && !B.dead) {
+        const dx = (B.x + B.w / 2) - (P.x + P.w / 2);
+        const dy = (B.y + B.h / 2) - (P.y + P.h / 2);
+        if (dx * dx + dy * dy < r * r) {
+          this.dealEnemyDamage(B, TFC.PLAYER_TUNE.spec1Dmg);
+          B.stagger = 0.6; B.state = "stagger";
+          TFC.shake = Math.min(TFC.shake + 6, 14);
+        }
+      }
     } else if (s.spec2) {
       P.specActive = TFC.PLAYER_TUNE.spec2Time;
       // Lantern gaze: reveal all secrets in the level
@@ -464,6 +511,16 @@ TFC.game = {
           break;
         }
       }
+      // projectile vs boss
+      if (!pr.dead && pr.friendly) {
+        const B = this.boss;
+        if (B && !B.dead && TFC.rectsOverlap(pr, B)) {
+          pr.dead = true;
+          this.dealEnemyDamage(B, pr.dmg);
+          B.stagger = 0.3; B.state = "stagger";
+          TFC.shake = Math.min(TFC.shake + 3, 10);
+        }
+      }
     }
 
     // melee hitbox
@@ -477,7 +534,13 @@ TFC.game = {
           this.dealEnemyDamage(e, TFC.PLAYER_TUNE.meleeDmg[Math.min(3, TFC.save.upgrades.blade || 0)]);
         }
       }
-      // damage breakables / secret walls already handled
+      // melee vs boss
+      const B = this.boss;
+      if (B && !B.dead && TFC.rectsOverlap(mbox, B)) {
+        this.dealEnemyDamage(B, TFC.PLAYER_TUNE.meleeDmg[Math.min(3, TFC.save.upgrades.blade || 0)]);
+        B.stagger = 0.4; B.state = "stagger";
+        TFC.shake = Math.min(TFC.shake + 4, 10);
+      }
     }
 
     // enemies
@@ -487,6 +550,7 @@ TFC.game = {
       // contact with player
       if (!P.dead && P.iframes <= 0 && P.stagger <= 0 && TFC.rectsOverlap(P, e)) {
         this.dealDamage(e.dmg);
+        P.iframes = 0.7;
       }
       // ai
       if (e.type === "crawler") {
@@ -540,11 +604,19 @@ TFC.game = {
         e.x = P.x / 2 + e.x / 2 + ax * Math.sin(dt); // float toward player slowly
         e.y += (P.y + 26 - e.y) * 0.5 * dt;
       }
-      this.applyEnemyGravity(e);
+      this.applyEnemyGravity(e, dt);
     }
 
     // boss
-    if (this.boss && !this.boss.dead) this.updateBoss(dt);
+    if (this.boss && !this.boss.dead) {
+      const B = this.boss;
+      if (!P.dead && P.iframes <= 0 && P.stagger <= 0 && B.state !== "intro" && TFC.rectsOverlap(P, B)) {
+        this.dealDamage(B.dmg);
+        P.iframes = 0.7;
+        P.vy = -300; P.vx = -P.face * 150; P.stagger = 0.18;
+      }
+      this.updateBoss(dt);
+    }
     if (this.boss && this.boss.dead) this.boss.deadT += dt;
 
     this.entities = this.entities.filter(e => !e.dead || e.deadT < 1.0);
@@ -554,7 +626,7 @@ TFC.game = {
     this.projectiles.push({ x, y, w: range, h: 26, vx, friendly, dmg, life: 0.5, dead: false, area: true });
   },
 
-  applyEnemyGravity(e) {
+  applyEnemyGravity(e, dt) {
     e.vy += 1700 * dt;
     const c = this.collideEntity(e, this.lvl.solids);
     e.onGround = c.bottom;
@@ -648,13 +720,21 @@ TFC.game = {
       TFC.save[`choice${choiceId === "ch3" ? "Ch3" : "Final"}`] = selId;
       TFC.writeSave();
       if (selId === "open" && choiceId === "ch3") {
-        // unlock optional loot in vault: mark docs requiring open
-        const lvl = this.lvl;
-        if (lvl.docs) lvl.docs.forEach(d => { if (d.requiresOpen && !d.seen) { d.seen = true; if (TFC.STORY.docs[d.id] && !TFC.save.docs.includes(d.id)) TFC.save.docs.push(d.id); } });
+        const lvel = this.lvl;
+        if (lvel.docs) lvel.docs.forEach(d => { if (d.requiresOpen && !d.seen) { d.seen = true; if (TFC.STORY.docs[d.id] && !TFC.save.docs.includes(d.id)) TFC.save.docs.push(d.id); } });
         TFC.writeSave();
       }
-      if (choiceId === "final") TFC.ui.ending(selId === "seal" ? "endingA" : "endingB");
-      else TFC.ui.resumeGame();
+      const opt = def.options.find(o => o.id === selId);
+      if (choiceId === "final") {
+        TFC.ui.ending(selId === "seal" ? "endingA" : "endingB");
+      } else {
+        TFC.ui.resumeGame();
+        // play the chosen branch result scene
+        if (opt && opt.result && TFC.STORY.scenes[opt.result]) {
+          const lines = TFC.STORY.scenes[opt.result];
+          TFC.ui.showDialogue(lines, () => TFC.audio.startMusic(this.lvl.music));
+        }
+      }
     };
     TFC.ui.showChoice(def, onPick);
   },
@@ -681,7 +761,7 @@ TFC.game = {
     P.x = TFC.clamp(P.x, 0, this.lvl.w - P.w);
 
     // death by fall
-    if (P.y > this.lvl.h + 60) { this.dealDamage(999); }
+    if (P.y > this.lvl.h + 60) { this.dealDamage(999, true); }
 
     // hazard contact damage
     if (!P.dead && P.iframes <= 0) {
@@ -728,14 +808,13 @@ TFC.game = {
 
     // exit
     const ex = this.lvl.exit;
-    if (ex && TFC.rectsOverlap(P, ex)) {
+    if (ex && !this._exiting && TFC.rectsOverlap(P, ex)) {
       const next = ex.to;
       if (next < TFC.LEVELS.length) {
+        this._exiting = true;
         TFC.save.chapter = next;
         TFC.writeSave();
-        TFC.ui.chapterCard(next, () => this.startChapter(next));
-      } else {
-        // final handled by choice in ch6
+        TFC.ui.chapterCard(next, () => { this._exiting = false; this.startChapter(next); });
       }
     }
   },

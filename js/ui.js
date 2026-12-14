@@ -3,7 +3,7 @@
 TFC.ui = {
   mode: "title", // title|story|play|pause|dead|chapter|ending
   dlg: null, choice: null, toastT: 0, chapterT: 0,
-  pausedFrom: null
+  pausedFrom: null, chapterCb: null
 };
 
 TFC.ui.$ = id => document.getElementById(id);
@@ -45,7 +45,12 @@ TFC.ui.handle = function (act, btn) {
     case "retry": TFC.game.respawn(); U.resumeGame(); break;
     case "dlg-next": TFC.game.advanceDialogue(); break;
     case "dlg-skip": TFC.game.skipDialogue(); break;
-    case "chapter-go": U.resumeGame(); break;
+    case "chapter-go": {
+      const cb = U.chapterCb; U.chapterCb = null;
+      U.resumeGame();
+      if (cb) cb();
+      break;
+    }
     case "ending-title": TFC.game.toTitle(); break;
     case "pick": {
       if (U.choice) {
@@ -155,21 +160,37 @@ TFC.ui.showHud = function () {
 
 TFC.ui.updateHud = function (p, lvl) {
   const s = TFC.save;
+  if (!s) return;
   TFC.ui.$("hpBar").style.width = Math.max(0, (p.hp / p.maxHp) * 100) + "%";
   TFC.ui.$("hpText").textContent = Math.ceil(p.hp) + " / " + p.maxHp;
-  TFC.ui.$("ammoText").textContent = s.ranged ? (s.ammo + " / " + s.maxAmmo) : "—";
-  const specReady = p.specCd <= 0 && (s.spec1 || s.spec2);
-  TFC.ui.$("specBar").style.width = (s.spec1 || s.spec2) ? (specReady ? "100%" : Math.max(0, 100 - (p.specCd / TFC.PLAYER_TUNE.spec1Cd) * 100) + "%") : "0%";
+  TFC.ui.$("ammoText").textContent = s.ranged ? (s.ammo + " / " + s.maxAmmo) : "\u2014";
+  const hasSpec = s.spec1 || s.spec2;
+  const specReady = p.specCd <= 0 && hasSpec;
+  TFC.ui.$("specBar").style.width = hasSpec
+    ? (specReady ? "100%" : Math.max(0, 100 - (p.specCd / TFC.PLAYER_TUNE.spec1Cd) * 100) + "%")
+    : "0%";
   // objective
   const obj = TFC.ui.$("objective");
   if (lvl.objective && TFC.game.objT > 0) {
     obj.textContent = lvl.objective;
     obj.classList.remove("hidden");
   } else obj.classList.add("hidden");
+  // contextual interaction tip + use button
+  const tip = TFC.ui.$("interactTip");
+  const useBtn = TFC.ui.$("btnUse");
+  const near = TFC.game.nearInteractable ? TFC.game.nearInteractable() : null;
+  if (near) {
+    tip.textContent = near.label;
+    tip.classList.remove("hidden");
+    if (useBtn) { useBtn.classList.remove("hidden"); useBtn.textContent = near.short; }
+  } else {
+    tip.classList.add("hidden");
+    if (useBtn) useBtn.classList.add("hidden");
+  }
   // boss bar
   const bw = TFC.ui.$("bossWrap");
   const b = TFC.game.boss;
-  if (b && !b.dead && b.state !== "idle") {
+  if (b && !b.dead && b.state !== "intro") {
     bw.classList.remove("hidden");
     TFC.ui.$("bossName").textContent = b.name;
     TFC.ui.$("bossBar").style.width = Math.max(0, (b.hp / b.maxHp) * 100) + "%";
@@ -240,6 +261,7 @@ TFC.ui.chapterCard = function (idx, cb) {
   const c = TFC.STORY.chapters[idx];
   TFC.ui.mode = "chapter";
   TFC.ui.chapterT = 3.2;
+  TFC.ui.chapterCb = cb || null;
   TFC.audio.sfx("chapter");
   TFC.ui.show(
     `<div class="sub">CHAPTER ${idx + 1} OF 6</div>

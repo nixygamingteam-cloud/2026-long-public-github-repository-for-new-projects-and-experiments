@@ -81,11 +81,19 @@ TFC.bindInput = function () {
   hold("btnLeft", () => I.left = true, () => I.left = false);
   hold("btnRight", () => I.right = true, () => I.right = false);
   hold("btnJump", () => { if (!I.jumpHeld) I.jumpPressed = true; I.jumpHeld = true; }, () => I.jumpHeld = false);
-  hold("btnAtk", () => I.atkPressed = true);
-  hold("btnRng", () => I.rngPressed = true);
-  hold("btnSlide", () => I.slidePressed = true);
-  hold("btnSpec", () => I.specPressed = true);
-  hold("btnUse", () => I.usePressed = true);
+  hold("btnAtk", () => I.atkPressed = true, () => {});
+  hold("btnRng", () => I.rngPressed = true, () => {});
+  hold("btnSlide", () => I.slidePressed = true, () => {});
+  hold("btnSpec", () => I.specPressed = true, () => {});
+  hold("btnUse", () => I.usePressed = true, () => {});
+
+  // pause button (HUD)
+  const pb = document.getElementById("pauseBtn");
+  if (pb) {
+    const doPause = e => { e.preventDefault(); e.stopPropagation(); TFC.audio.init(); TFC.audio.resume(); TFC.ui.pause(); };
+    pb.addEventListener("click", doPause);
+    pb.addEventListener("touchend", doPause, { passive: false });
+  }
 };
 
 /* ---------- Audio (WebAudio synth, no assets) ---------- */
