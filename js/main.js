@@ -300,17 +300,20 @@ TFC.game = {
     const res = { left: false, right: false, top: false, bottom: false };
     for (const s of solids) {
       if (!TFC.rectsOverlap(ent, s)) continue;
-      const px = Math.max(0, Math.min(ent.x + ent.w / 2, s.x + s.w) - Math.max(ent.x + ent.w / 2, s.x));
-      const py = Math.max(0, Math.min(ent.y + ent.h / 2, s.y + s.h) - Math.max(ent.y + ent.h / 2, s.y));
-      // simple minimum translation
-      const dx = Math.max(0, ent.x + ent.w - s.x, s.x + s.w - ent.x);
-      const dy = Math.max(0, ent.y + ent.h - s.y, s.y + s.h - ent.y);
-      if (dx < dy) {
-        if (ent.x < s.x) { ent.x = s.x - ent.w; res.left = true; ent.vx = 0; }
-        else { ent.x = s.x + s.w; res.right = true; ent.vx = 0; }
+      // penetration depths on each axis
+      const overlapX = Math.min(ent.x + ent.w, s.x + s.w) - Math.max(ent.x, s.x);
+      const overlapY = Math.min(ent.y + ent.h, s.y + s.h) - Math.max(ent.y, s.y);
+      if (overlapX <= 0 || overlapY <= 0) continue;
+      if (overlapX < overlapY) {
+        // resolve horizontally: push out the way we came from
+        if (ent.x + ent.w / 2 < s.x + s.w / 2) { ent.x = s.x - ent.w; res.right = true; }
+        else { ent.x = s.x + s.w; res.left = true; }
+        ent.vx = 0;
       } else {
-        if (ent.y < s.y) { ent.y = s.y - ent.h; res.bottom = true; ent.vy = 0; }
-        else { ent.y = s.y + s.h; res.top = true; ent.vy = 0; }
+        // resolve vertically
+        if (ent.y + ent.h / 2 < s.y + s.h / 2) { ent.y = s.y - ent.h; res.bottom = true; }
+        else { ent.y = s.y + s.h; res.top = true; }
+        ent.vy = 0;
       }
     }
     return res;
@@ -323,8 +326,10 @@ TFC.game = {
     if (P.stagger > 0) {
       P.stagger -= dt; P.vx *= Math.max(0, 1 - dt * 8);
       P.vy += T.gravity * dt;
+      P.x += P.vx * dt;
+      P.y += P.vy * dt;
       const c = this.collideEntity(P, this.lvl.solids);
-      if (c.bottom) P.onGround = true; else P.onGround = false;
+      P.onGround = !!c.bottom;
       return;
     }
     if (isSlide) {
@@ -332,9 +337,10 @@ TFC.game = {
       P.vx = P.face * T.slideSpeed * Math.pow(0.4, 1 - P.slideT / T.slideTime);
       if (P.slideT <= 0) { P.slideT = 0; P.slideCd = T.slideCd; }
       P.vy += T.gravity * dt;
+      P.x += P.vx * dt;
+      P.y += P.vy * dt;
       const c = this.collideEntity(P, this.lvl.solids);
-      if (c.bottom) P.onGround = true; else P.onGround = false;
-      if (!c.bottom && P.slideT > 0 && P.vx === 0) P.slideT = 0;
+      P.onGround = !!c.bottom;
       return;
     }
     if (P.grab) {
@@ -390,13 +396,15 @@ TFC.game = {
     if (I.slidePressed && P.onGround && Math.abs(P.vx) > 60 && P.slideCd <= 0) {
       P.slideT = T.slideTime; P.slideCd = T.slideCd;
       TFC.audio.sfx("slide");
-      return;
     }
+
+    // --- integrate position, then resolve collisions ---
+    P.x += P.vx * dt;
+    P.y += P.vy * dt;
 
     const c = this.collideEntity(P, this.lvl.solids);
     P.onGround = c.bottom;
-    if (c.top && P.vy < 0) P.vy = 0;
-    if (!c.bottom && P.slideT <= 0) P.onGround = false;
+    if (!c.bottom) P.onGround = false;
 
     // ledge grab on wall slide
     if (!P.onGround && P.vy > 40 && (c.left || c.right)) {
@@ -497,7 +505,7 @@ TFC.game = {
     for (const pr of this.projectiles) {
       pr.x += pr.vx * dt; pr.life -= dt;
     }
-    this.projectiles = this.projectiles.filter(pr => pr.life > 0);
+    this.projectiles = this.projectiles.filter(pr => pr.life > 0 && !pr.dead);
 
     // projectile vs entities
     for (const pr of this.projectiles) {
@@ -522,6 +530,8 @@ TFC.game = {
         }
       }
     }
+    // drop projectiles spent this frame
+    this.projectiles = this.projectiles.filter(pr => !pr.dead && pr.life > 0);
 
     // melee hitbox
     if (P.atkT > 0 && !P.atkHitDone) {
