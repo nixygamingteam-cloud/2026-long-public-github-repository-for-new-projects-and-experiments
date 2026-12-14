@@ -69,9 +69,9 @@ TFC.game = {
 
   startChapter(idx) {
     this.levelIdx = idx;
-    const lvl = TFC.LEVELS[idx];
-    this.lvl = lvl;
-    this.p = TFC.newPlayer(lvl.spawn.x, lvl.spawn.y);
+    const lvel = TFC.LEVELS[idx];
+    this.lvl = lvel;
+    this.p = TFC.newPlayer(lvel.spawn.x, lvel.spawn.y);
     if (TFC.save) {
       this.p.hp = TFC.save.hp; this.p.maxHp = TFC.save.maxHp;
       this.p.ammo = TFC.save.ammo; this.p.maxAmmo = TFC.save.maxAmmo;
@@ -82,15 +82,28 @@ TFC.game = {
     }
     this.resetLevelState();
     this._cpSaved = false;
-    if (this.lvl.boss) {
-      this.boss = TFC.spawnBoss(this.lvl.boss, this.levelIdx);
+    // restore persistent discoveries already collected
+    const sc = TFC.save || {};
+    const docs = sc.docs || [], secs = sc.secrets || [];
+    const flags = sc.flags || {};
+    (lvel.docs || []).forEach(d => { if (docs.indexOf(d.id) >= 0) d.seen = true; });
+    (lvel.secrets || []).forEach(s => { if (secs.indexOf(s.id) >= 0) s.seen = true; });
+    (lvel.pickups || []).forEach(pk => { if (flags["pick_" + lvel.name + "_" + pk.x]) pk.taken = true; });
+    // spawn regular enemies
+    (lvel.enemies || []).forEach(def => {
+      if (flags["kill_" + lvel.name + "_" + def.x]) return;
+      this.entities.push(TFC.spawnEnemy(def, idx));
+    });
+    if (lvel.boss) {
+      this.boss = TFC.spawnBoss(lvel.boss, idx);
+      if (flags["boss_" + lvel.name]) this.boss.dead = true;
     }
     this.resetCamera();
     TFC.ui.hide();
     TFC.ui.mode = "play";
     TFC.isPlaying = true;
     TFC.ui.showHud();
-    TFC.audio.startMusic(lvl.music);
+    TFC.audio.startMusic(lvel.music);
     TFC.lastTime = TFC.now();
     TFC.frameTime = 0;
     this.objT = 4.0;
@@ -227,6 +240,7 @@ TFC.game = {
     this.p.dead = false; this.p.iframes = 1.0; this.p.stagger = 0;
     this.p.state = "idle";
     this._cpSaved = true;
+    TFC.save.hp = this.p.hp; TFC.writeSave();
     TFC.ui.mode = "play";
     TFC.audio.startMusic(lvl.music);
     TFC.writeSave();
@@ -652,23 +666,34 @@ TFC.game = {
       I.consumeFrame();
       return;
     }
+    const P = this.p;
+    if (P.dead) { I.consumeFrame(); this.updateParticles(dt); return; }
+
     this.triggerZone(dt);
     this.playerMovement(dt, I);
-    if (I.jumpPressed && !TFC.input.jumpHeld) { /* buffer handled */ }
     if (I.atkPressed) this.attack();
     if (I.rngPressed) this.rangedAttack();
-    if (I.slidePressed && this.p.slideT <= 0 && this.p.onGround) { /* slide handled in movement if speed ok */ }
     if (I.specPressed) this.specialAbility();
     if (I.usePressed) this.interact();
     I.consumeFrame();
 
-    const P = this.p;
     // clamp position
     P.x = TFC.clamp(P.x, 0, this.lvl.w - P.w);
-    P.y = TFC.clamp(P.y, 0, this.lvl.h);
 
     // death by fall
-    if (P.y > this.lvl.h + 60) this.dealDamage(999);
+    if (P.y > this.lvl.h + 60) { this.dealDamage(999); }
+
+    // hazard contact damage
+    if (!P.dead && P.iframes <= 0) {
+      for (const h of (this.lvl.hazards || [])) {
+        if (TFC.rectsOverlap(P, h)) {
+          this.dealDamage(h.dmg || 15);
+          P.iframes = 0.7;
+          P.vy = -320; P.vx = -P.face * 160; P.stagger = 0.2;
+          break;
+        }
+      }
+    }
 
     // cooldowns
     if (P.atkCd > 0) P.atkCd -= dt; if (P.atkCd < 0) P.atkCd = 0;
@@ -686,6 +711,7 @@ TFC.game = {
     this.updateEntities(dt, I);
     this.updateCamera(dt);
     this.updateParticles(dt);
+    if (TFC.ui.updateHud) TFC.ui.updateHud(P, this.lvl);
 
     // autosave checkpoint
     if (this.lvl.checkpoints) {
