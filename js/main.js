@@ -384,7 +384,8 @@ TFC.game = {
 
     const canJump = P.coyote > 0 || P.jumps > 0;
     if (I.jumpPressed && canJump && P.jumpBuf > 0 && P.jumps < 2 && P.vy > -10) {
-      P.vy = (P.onGround || P.jumps === 0) ? T.jumpV : T.doubleV;
+      // y grows downward: jumping means a negative velocity
+      P.vy = (P.onGround || P.jumps === 0) ? -T.jumpV : -T.doubleV;
       P.jumps++;
       P.jumpBuf = 0; P.coyote = 0;
       TFC.audio.sfx(P.jumps === 1 ? "jump" : "doublejump");
