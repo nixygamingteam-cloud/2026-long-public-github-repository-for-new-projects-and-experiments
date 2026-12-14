@@ -205,12 +205,19 @@ check("player can stand and jump (physics sanity)", () => {
   const G = TFC.game, I = TFC.input;
   G.startChapter(0);
   for (let i = 0; i < 30; i++) { G.update(1 / 60); G.draw(); I.consumeFrame(); }
-  if (!G.p.onGround) throw new Error("player never landed on ground");
+  const dbg = "y=" + G.p.y.toFixed(1) + " onGround=" + G.p.onGround +
+              " jumps=" + G.p.jumps + " coyote=" + G.p.coyote.toFixed(3) +
+              " vy=" + G.p.vy.toFixed(1);
+  if (!G.p.onGround) throw new Error("player never landed on ground [" + dbg + "]");
   const y0 = G.p.y;
   I.jumpPressed = true; I.jumpHeld = true;
   G.update(1 / 60); I.consumeFrame();
+  const d1 = "vy=" + G.p.vy.toFixed(1) + " y=" + G.p.y.toFixed(1) + " jumps=" + G.p.jumps;
   for (let i = 0; i < 10; i++) { G.update(1 / 60); G.draw(); I.consumeFrame(); }
-  if (!(G.p.y < y0)) throw new Error("jump did not raise the player");
+  if (!(G.p.y < y0 - 1)) {
+    throw new Error("jump did not raise the player [before: " + dbg + " | first frame: " + d1 +
+                    " | after: y=" + G.p.y.toFixed(1) + " y0=" + y0.toFixed(1) + "]");
+  }
 });
 
 check("walking reaches the chapter 1 exit", () => {

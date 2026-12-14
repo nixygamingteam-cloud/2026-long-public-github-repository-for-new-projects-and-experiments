@@ -379,7 +379,8 @@ TFC.game = {
 
     // jump buffer / coyote
     if (I.jumpPressed) P.jumpBuf = T.buffer;
-    if (P.onGround) { P.jumps = 0; P.coyote = T.coyote; P.jumpBuf = 0; }
+    else if (P.jumpBuf > 0) P.jumpBuf = Math.max(0, P.jumpBuf - dt);
+    if (P.onGround) { P.jumps = 0; P.coyote = T.coyote; }
     else P.coyote = Math.max(0, P.coyote - dt);
 
     const canJump = P.coyote > 0 || P.jumps > 0;
